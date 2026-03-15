@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hành Trình Nhân Ái - Trò chơi Giáo dục</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes blink {
+            0%, 100% { opacity: 1; background-color: #fbbf24; color: white; transform: scale(1); }
+            50% { opacity: 0.7; background-color: #f59e0b; color: #111; transform: scale(1.05); }
+        }
+        .blinking {
+            animation: blink 0.5s linear infinite;
+            border-radius: 4px;
+            font-weight: bold;
+            z-index: 10;
+        }
+        .cell {
+            transition: all 0.2s;
+            cursor: pointer;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .cell:hover:not(.found) {
+            background-color: #e2e8f0;
+        }
+        .found {
+            background-color: #10b981;
+            color: white;
+            font-weight: bold;
+        }
+        .confetti {
+            position: fixed;
+            width: 10px;
+            height: 10px;
+            background-color: #f00;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex flex-col items-center p-4 font-sans text-slate-800">
+
+    <div class="max-w-2xl w-full bg-white rounded-3xl shadow-xl p-6 md:p-8 border border-slate-100">
+        <header class="text-center mb-6">
+            <h1 class="text-3xl font-extrabold text-indigo-600 mb-2">HÀNH TRÌNH NHÂN ÁI</h1>
+            <p class="text-slate-500 text-sm">Trách nhiệm xã hội của học sinh qua các hoạt động cộng đồng</p>
+        </header>
+
+        <div class="flex flex-col md:flex-row gap-6">
+            <!-- Game Board -->
+            <div class="flex-1">
+                <div id="grid" class="grid grid-cols-12 gap-1 bg-slate-200 p-1 rounded-lg border-2 border-slate-200">
+                    <!-- JS will populate this -->
+                </div>
+            </div>
+
+            <!-- Sidebar -->
+            <div class="w-full md:w-48 space-y-4">
+                <div class="bg-indigo-50 p-4 rounded-xl">
+                    <h2 class="font-bold text-indigo-700 mb-3 flex items-center">
+                        <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path></svg>
+                        TỪ KHÓA
+                    </h2>
+                    <ul id="word-list" class="text-sm space-y-2">
+                        <!-- JS will populate this -->
+                    </ul>
+                </div>
+                
+                <div id="stats" class="text-center p-4 border-2 border-dashed border-slate-200 rounded-xl">
+                    <p class="text-xs uppercase tracking-widest text-slate-400 font-semibold">Tiến độ</p>
+                    <p class="text-2xl font-black text-slate-700"><span id="found-count">0</span>/<span id="total-count">0</span></p>
+                </div>
+
+                <button onclick="resetGame()" class="w-full py-3 bg-slate-800 text-white rounded-xl font-bold hover:bg-slate-700 transition shadow-lg active:scale-95">
+                    LÀM MỚI BẢNG
+                </button>
+            </div>
+        </div>
+
+        <div id="win-message" class="hidden mt-6 p-4 bg-green-100 border-2 border-green-500 rounded-2xl text-center text-green-700 font-bold animate-bounce">
+            🎉 TUYỆT VỜI! BẠN ĐÃ HOÀN THÀNH TẤT CẢ TRÁCH NHIỆM! 🎉
+        </div>
+    </div>
+
+    <!-- Audio Context Simulators (Beeps) -->
+    <script>
+        const wordsToFind = [
+            "TINHNGUYEN",
+            "MOITRUONG",
+            "CHIASE",
+            "NHANAI",
+            "QUYENGOP",
+            "CONGDONG",
+            "TRONGCAY",
+            "GIUPDO"
+        ];
+
+        const wordDisplayNames = {
+            "TINHNGUYEN": "Tình Nguyện",
+            "MOITRUONG": "Môi Trường",
+            "CHIASE": "Chia Sẻ",
+            "NHANAI": "Nhân Ái",
+            "QUYENGOP": "Quyên Góp",
+            "CONGDONG": "Cộng Đồng",
+            "TRONGCAY": "Trồng Cây",
+            "GIUPDO": "Giúp Đỡ"
+        };
+
+        const gridSize = 12;
+        let grid = [];
+        let foundWords = new Set();
+        let wordPlacements = {}; // word -> [{r, c}]
+
+        // Web Audio API for sound effects
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            if (type === 'success') {
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+                oscillator.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.1); // A5
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.3);
+            } else if (type === 'win') {
+                const notes = [523.25, 659.25, 783.99, 1046.50];
+                notes.forEach((freq, i) => {
+                    setTimeout(() => {
+                        const osc = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        osc.connect(g);
+                        g.connect(audioCtx.destination);
+                        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                        g.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                        g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+                        osc.start();
+                        osc.stop(audioCtx.currentTime + 0.5);
+                    }, i * 150);
+                });
+            }
+        }
+
+        function initGrid() {
+            grid = Array(gridSize).fill().map(() => Array(gridSize).fill(''));
+            wordPlacements = {};
+            
+            // Place words
+            wordsToFind.forEach(word => {
+                let placed = false;
+                while (!placed) {
+                    const direction = Math.random() > 0.5 ? 'H' : 'V'; // Horizontal or Vertical
+                    const row = Math.floor(Math.random() * gridSize);
+                    const col = Math.floor(Math.random() * gridSize);
+                    
+                    if (canPlace(word, row, col, direction)) {
+                        const coords = [];
+                        for (let i = 0; i < word.length; i++) {
+                            const r = direction === 'V' ? row + i : row;
+                            const c = direction === 'H' ? col + i : col;
+                            grid[r][c] = word[i];
+                            coords.push({r, c});
+                        }
+                        wordPlacements[word] = coords;
+                        placed = true;
+                    }
+                }
+            });
+
+            // Fill empty cells
+            const letters = "ABCDEGHIKLMNOPQRSTUVXY";
+            for (let r = 0; r < gridSize; r++) {
+                for (let c = 0; c < gridSize; c++) {
+                    if (grid[r][c] === '') {
+                        grid[r][c] = letters[Math.floor(Math.random() * letters.length)];
+                    }
+                }
+            }
+        }
+
+        function canPlace(word, row, col, direction) {
+            if (direction === 'H' && col + word.length > gridSize) return false;
+            if (direction === 'V' && row + word.length > gridSize) return false;
+            
+            for (let i = 0; i < word.length; i++) {
+                const r = direction === 'V' ? row + i : row;
+                const c = direction === 'H' ? col + i : col;
+                if (grid[r][c] !== '' && grid[r][c] !== word[i]) return false;
+            }
+            return true;
+        }
+
+        function render() {
+            const gridEl = document.getElementById('grid');
+            gridEl.innerHTML = '';
+            
+            for (let r = 0; r < gridSize; r++) {
+                for (let c = 0; c < gridSize; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell aspect-square flex items-center justify-center bg-white text-xs md:text-sm font-bold border border-slate-100 rounded shadow-sm';
+                    cell.textContent = grid[r][c];
+                    cell.dataset.r = r;
+                    cell.dataset.c = c;
+                    cell.onclick = () => handleCellClick(r, c);
+                    gridEl.appendChild(cell);
+                }
+            }
+
+            const listEl = document.getElementById('word-list');
+            listEl.innerHTML = '';
+            wordsToFind.forEach(word => {
+                const li = document.createElement('li');
+                li.id = `list-${word}`;
+                li.className = 'flex items-center text-slate-500 transition-all';
+                li.innerHTML = `
+                    <span class="w-4 h-4 border-2 border-slate-300 rounded mr-2 flex-shrink-0"></span>
+                    <span>${wordDisplayNames[word]}</span>
+                `;
+                listEl.appendChild(li);
+            });
+
+            document.getElementById('total-count').textContent = wordsToFind.length;
+            document.getElementById('found-count').textContent = foundWords.size;
+        }
+
+        function handleCellClick(r, c) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            // Check if this (r, c) is the first letter of any un-found word
+            let newlyFound = null;
+            
+            for (const word of wordsToFind) {
+                if (foundWords.has(word)) continue;
+                
+                const firstCharCoord = wordPlacements[word][0];
+                if (firstCharCoord.r === r && firstCharCoord.c === c) {
+                    newlyFound = word;
+                    break;
+                }
+            }
+
+            if (newlyFound) {
+                markWordFound(newlyFound);
+            }
+        }
+
+        function markWordFound(word) {
+            foundWords.add(word);
+            playSound('success');
+            
+            // Highlight cells
+            const coords = wordPlacements[word];
+            coords.forEach(coord => {
+                const el = document.querySelector(`[data-r="${coord.r}"][data-c="${coord.c}"]`);
+                el.classList.add('found', 'blinking');
+            });
+
+            // Update List
+            const li = document.getElementById(`list-${word}`);
+            li.classList.remove('text-slate-500');
+            li.classList.add('text-green-600', 'font-bold');
+            li.querySelector('span').innerHTML = '✓';
+            li.querySelector('span').classList.add('bg-green-600', 'border-green-600', 'text-white', 'flex', 'items-center', 'justify-center', 'text-[10px]');
+
+            document.getElementById('found-count').textContent = foundWords.size;
+
+            if (foundWords.size === wordsToFind.length) {
+                handleWin();
+            }
+        }
+
+        function handleWin() {
+            playSound('win');
+            document.getElementById('win-message').classList.remove('hidden');
+            
+            // Final effect: All words blink even faster or with different colors
+            const cells = document.querySelectorAll('.cell.found');
+            cells.forEach(c => {
+                c.style.animationDuration = '0.3s';
+            });
+
+            // Confetti effect
+            for(let i=0; i<50; i++) {
+                createConfetti();
+            }
+        }
+
+        function createConfetti() {
+            const colors = ['#f87171', '#60a5fa', '#34d399', '#fbbf24', '#a78bfa'];
+            const div = document.createElement('div');
+            div.className = 'confetti';
+            div.style.left = Math.random() * 100 + 'vw';
+            div.style.top = '-10px';
+            div.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+            div.style.transform = `rotate(${Math.random() * 360}deg)`;
+            document.body.appendChild(div);
+
+            const animation = div.animate([
+                { top: '-10px', opacity: 1 },
+                { top: '100vh', opacity: 0 }
+            ], {
+                duration: 2000 + Math.random() * 3000,
+                easing: 'cubic-bezier(0, .9, .57, 1)'
+            });
+
+            animation.onfinish = () => div.remove();
+        }
+
+        function resetGame() {
+            foundWords.clear();
+            document.getElementById('win-message').classList.add('hidden');
+            initGrid();
+            render();
+        }
+
+        // Initialize
+        window.onload = () => {
+            initGrid();
+            render();
+        };
+    </script>
+</body>
+</html>
